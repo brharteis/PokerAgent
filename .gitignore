@@ -17,5 +17,7 @@ dist/
 **/[Aa]ssignment*.md
 **/[Aa]ssignments/**/*.md
 
+AGENTS.md
+
 data/replays/*.jsonl
 data/*.sqlite*
