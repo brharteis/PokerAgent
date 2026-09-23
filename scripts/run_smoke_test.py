@@ -1,12 +1,12 @@
 """Run a short deterministic match without installing the CLI entry point."""
 
-from arena.baselines import RandomAgent, SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.match import run_kuhn_match
 
 
 def main() -> None:
     result = run_kuhn_match(
-        {"random": RandomAgent(), "rules": SimpleKuhnRulesAgent()},
+        {"left": AlwaysRaiseAgent(), "right": AlwaysRaiseAgent()},
         hands=100,
         seed=42,
     )

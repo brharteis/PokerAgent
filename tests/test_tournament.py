@@ -1,13 +1,13 @@
-from arena.baselines import AlwaysFoldAgent, RandomAgent, SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.tournament import run_round_robin
 
 
 def test_round_robin_plays_each_pair_and_conserves_chips() -> None:
     result = run_round_robin(
         {
-            "fold": AlwaysFoldAgent,
-            "random": RandomAgent,
-            "rules": SimpleKuhnRulesAgent,
+            "alpha": AlwaysRaiseAgent,
+            "beta": AlwaysRaiseAgent,
+            "gamma": AlwaysRaiseAgent,
         },
         hands_per_matchup=10,
         seed=11,

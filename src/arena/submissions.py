@@ -15,7 +15,7 @@ from typing import Any, cast
 from arena.api.actions import Action, action_to_dict
 from arena.api.observation import Observation
 from arena.api.results import HandResult, MatchContext, MatchResult
-from arena.baselines import SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.match.referee import AgentLike
 from arena.match.runner import run_kuhn_match
 
@@ -95,12 +95,12 @@ def validate_submission(
             ("agent initializes", True, type(loaded.agent).__name__),
         ]
     )
-    baseline_name = "SimpleRules"
+    baseline_name = "AlwaysRaise"
     if loaded.display_name == baseline_name:
-        baseline_name = "CourseSimpleRules"
+        baseline_name = "BuiltInAlwaysRaise"
     checked_agent = _ValidationAgent(loaded.agent)
     result = run_kuhn_match(
-        {loaded.display_name: checked_agent, baseline_name: SimpleKuhnRulesAgent()},
+        {loaded.display_name: checked_agent, baseline_name: AlwaysRaiseAgent()},
         hands=hands,
         seed=2027,
         action_timeout_seconds=timeout_seconds,
@@ -141,7 +141,7 @@ def validate_submission(
     second_result = run_kuhn_match(
         {
             second_load.display_name: second_agent,
-            baseline_name: SimpleKuhnRulesAgent(),
+            baseline_name: AlwaysRaiseAgent(),
         },
         hands=hands,
         seed=2027,

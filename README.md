@@ -12,7 +12,7 @@ heads-up **Kuhn poker** and establishes the boundaries later games can reuse.
   action timeouts
 - Deterministic hand seeds, alternating seats, zero-sum settlement, and JSONL replay
 - A `create_agent()` submission loader and validator
-- Random and deliberately simple rule-based baselines
+- One deliberately trivial `AlwaysRaiseAgent` demonstration
 - Heads-up play, round-robin tournament, submission test, and replay CLI commands
 - A dependency-free localhost browser GUI for human-vs-agent Kuhn play
 - Tests for game rules, accounting, determinism, seat balance, and hidden information
@@ -55,39 +55,46 @@ pytest
 
 ## Write an agent
 
-A submission is a directory containing `agent.py` and, preferably,
-`metadata.json`:
+A submission is a directory containing `agent.py`, dependency information, and
+metadata:
 
 ```text
 my_submission/
 ├── agent.py
+├── requirements.txt
 └── metadata.json
+```
+
+The included example has no extra dependencies. Students can copy it as a clean
+starting point:
+
+```bash
+cp -R examples/always_raise submissions/my_team
 ```
 
 `agent.py` exports a factory. Subclassing is optional:
 
 ```python
-from arena import Call, Check, Fold, RaiseTo
+from arena import Call, RaiseTo
 
 
-class MyAgent:
+class AlwaysRaiseAgent:
     def act(self, observation, legal_actions):
-        card = observation.toy_private_card
-
-        if card == "K":
-            for action in legal_actions:
-                if isinstance(action, (RaiseTo, Call)):
-                    return action
+        del observation
 
         for action in legal_actions:
-            if isinstance(action, (Check, Fold)):
+            if isinstance(action, RaiseTo):
+                return action
+
+        for action in legal_actions:
+            if isinstance(action, Call):
                 return action
 
         return legal_actions[0]
 
 
 def create_agent():
-    return MyAgent()
+    return AlwaysRaiseAgent()
 ```
 
 The essential contract is:
@@ -100,21 +107,24 @@ Return one of the supplied legal action values. `Observation` is immutable and
 contains the acting player's private card plus public state—never the opponent's
 card, undealt card, deck, RNG, or game object.
 
-See [`examples/kuhn_if_else/agent.py`](examples/kuhn_if_else/agent.py) for a
-complete first-week example.
+See [`examples/always_raise/agent.py`](examples/always_raise/agent.py) for the
+complete example. It intentionally does not inspect cards or demonstrate poker
+strategy; it only shows the submission factory, observation/action signature, and
+how to select a legal action.
 
 ## Commands
 
 Validate a submission over repeated hands:
 
 ```bash
-uv run arena test ./examples/kuhn_if_else
+uv run arena test ./examples/always_raise
 ```
 
-Play against a built-in baseline and save an instructor replay:
+Play the example against the same trivial built-in agent and save an instructor
+replay:
 
 ```bash
-uv run arena play ./examples/kuhn_if_else random \
+uv run arena play ./examples/always_raise always-raise \
   --game kuhn --hands 1000 --seed 42 \
   --replay data/replays/example.jsonl
 ```
@@ -128,7 +138,7 @@ uv run arena replay data/replays/example.jsonl
 Play against a submission in the browser (the server binds only to localhost):
 
 ```bash
-uv run arena play-human ./examples/kuhn_if_else --game kuhn --seed 42
+uv run arena play-human ./examples/always_raise --game kuhn --seed 42
 ```
 
 Run every immediate child submission directory against every other one:
@@ -149,9 +159,9 @@ fallbacks, and payouts. Consequently replay files are **instructor/debug
 artifacts** and should not be exposed to agents during a live match. Agent-facing
 `HandResult` reveals cards only at showdown.
 
-Given the same arena version, match seed, policies, and policy randomness, the same
-actions and outcomes are produced. The packaged `RandomAgent` derives its own RNG
-seed from the public match seed and player ID.
+Given the same arena version, match seed, and deterministic policies, the same
+actions and outcomes are produced. Student agents that use randomness should keep
+their own seeded random-number generator.
 
 ## Project map
 
@@ -162,10 +172,9 @@ src/arena/match/        referee, runner, timeouts, replay
 src/arena/tournament/   round-robin scheduling and standings
 src/arena/gui/          sanitized controller, view models, and local web UI
 src/arena/submissions.py
-baselines/              submission-shaped course baselines
 examples/               student-readable examples
 tests/                  rules, security, and invariant tests
 ```
 
 The recommended next milestone is subprocess isolation using newline-delimited
-JSON, followed by a browser GUI that pauses the same referee at human decisions.
+JSON.

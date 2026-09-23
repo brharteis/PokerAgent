@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.DS_Store
+.idea/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+
+# Instructor assignment drafts and handouts stay local.
+**/[Aa]ssignment*.md
+**/[Aa]ssignments/**/*.md
+
+data/replays/*.jsonl
+data/*.sqlite*

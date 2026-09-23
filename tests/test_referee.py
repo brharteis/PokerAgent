@@ -1,7 +1,7 @@
 import time
 
 from arena import Action, Observation, RaiseTo
-from arena.baselines import AlwaysFoldAgent, SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.match import run_kuhn_match
 
 
@@ -38,7 +38,7 @@ class SlowAgent:
 
 def test_invalid_actions_are_counted_and_do_not_abort_match() -> None:
     result = run_kuhn_match(
-        {"bad": InvalidAgent(), "safe": AlwaysFoldAgent()}, hands=4, seed=3
+        {"bad": InvalidAgent(), "safe": AlwaysRaiseAgent()}, hands=4, seed=3
     )
     assert result.invalid_actions[0] > 0
     assert result.timeouts == (0, 0)
@@ -47,7 +47,7 @@ def test_invalid_actions_are_counted_and_do_not_abort_match() -> None:
 
 def test_crashes_are_counted_and_do_not_abort_match() -> None:
     result = run_kuhn_match(
-        {"bad": CrashingAgent(), "safe": AlwaysFoldAgent()}, hands=4, seed=3
+        {"bad": CrashingAgent(), "safe": AlwaysRaiseAgent()}, hands=4, seed=3
     )
     assert result.crashes[0] > 0
     assert sum(result.total_payouts) == 0
@@ -55,7 +55,7 @@ def test_crashes_are_counted_and_do_not_abort_match() -> None:
 
 def test_timeouts_are_counted_and_do_not_abort_match() -> None:
     result = run_kuhn_match(
-        {"slow": SlowAgent(), "safe": AlwaysFoldAgent()},
+        {"slow": SlowAgent(), "safe": AlwaysRaiseAgent()},
         hands=2,
         seed=3,
         action_timeout_seconds=0.005,
@@ -65,7 +65,7 @@ def test_timeouts_are_counted_and_do_not_abort_match() -> None:
 
 
 def test_match_is_reproducible_and_seat_balanced() -> None:
-    class SeatTrackingAgent(SimpleKuhnRulesAgent):
+    class SeatTrackingAgent(AlwaysRaiseAgent):
         def __init__(self) -> None:
             self.seats: list[int] = []
 
@@ -76,7 +76,7 @@ def test_match_is_reproducible_and_seat_balanced() -> None:
     right = SeatTrackingAgent()
     first = run_kuhn_match({"a": left, "b": right}, hands=10, seed=72)
     second = run_kuhn_match(
-        {"a": SimpleKuhnRulesAgent(), "b": SimpleKuhnRulesAgent()},
+        {"a": AlwaysRaiseAgent(), "b": AlwaysRaiseAgent()},
         hands=10,
         seed=72,
     )

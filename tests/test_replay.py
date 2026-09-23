@@ -1,6 +1,6 @@
 import json
 
-from arena.baselines import SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.match import load_replays, run_kuhn_match
 
 
@@ -10,7 +10,7 @@ def test_replay_is_complete_and_reproducible(tmp_path) -> None:
 
     for path in (left_path, right_path):
         run_kuhn_match(
-            {"alice": SimpleKuhnRulesAgent(), "bob": SimpleKuhnRulesAgent()},
+            {"alice": AlwaysRaiseAgent(), "bob": AlwaysRaiseAgent()},
             hands=5,
             seed=44,
             replay_path=path,

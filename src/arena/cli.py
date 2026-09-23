@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
-from arena.baselines import RandomAgent, SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.gui import KuhnGuiController, serve_gui
 from arena.match.referee import AgentLike
 from arena.match.replay import load_replays
@@ -33,8 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     test_parser.add_argument("--timeout-ms", type=float, default=100.0)
 
     play_parser = subparsers.add_parser("play", help="play a heads-up match")
-    play_parser.add_argument("agent_a", help="submission path, 'random', or 'simple'")
-    play_parser.add_argument("agent_b", help="submission path, 'random', or 'simple'")
+    agent_help = "submission path or 'always-raise'"
+    play_parser.add_argument("agent_a", help=agent_help)
+    play_parser.add_argument("agent_b", help=agent_help)
     play_parser.add_argument("--game", choices=("kuhn",), default="kuhn")
     play_parser.add_argument("--hands", type=int, default=1000)
     play_parser.add_argument("--seed", type=int, default=42)
@@ -44,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     human_parser = subparsers.add_parser(
         "play-human", help="play Kuhn poker against an agent in a local browser"
     )
-    human_parser.add_argument("agent", help="submission path, 'random', or 'simple'")
+    human_parser.add_argument("agent", help=agent_help)
     human_parser.add_argument("--game", choices=("kuhn",), default="kuhn")
     human_parser.add_argument("--seed", type=int, default=42)
     human_parser.add_argument("--timeout-ms", type=float, default=100.0)
@@ -210,10 +211,8 @@ def _replay_command(args: argparse.Namespace) -> int:
 
 def _resolve_agent(reference: str) -> tuple[str, object]:
     normalized = reference.lower()
-    if normalized == "random":
-        return "Random", RandomAgent()
-    if normalized == "simple":
-        return "SimpleRules", SimpleKuhnRulesAgent()
+    if normalized == "always-raise":
+        return "AlwaysRaise", AlwaysRaiseAgent()
     loaded = load_submission(reference)
     return loaded.display_name, loaded.agent
 

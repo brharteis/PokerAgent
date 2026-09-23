@@ -3,12 +3,12 @@ from dataclasses import fields
 import pytest
 
 from arena import Action, Observation
-from arena.baselines import SimpleKuhnRulesAgent
+from arena.baselines import AlwaysRaiseAgent
 from arena.gui import KuhnGuiController
 
 
 def test_gui_view_is_sanitized_and_only_offers_legal_actions() -> None:
-    controller = KuhnGuiController(SimpleKuhnRulesAgent(), seed=42)
+    controller = KuhnGuiController(AlwaysRaiseAgent(), seed=42)
     view = controller.view()
 
     assert view.private_cards[0] in {"J", "Q", "K"}
@@ -22,7 +22,7 @@ def test_gui_view_is_sanitized_and_only_offers_legal_actions() -> None:
 
 
 def test_gui_rejects_forged_and_out_of_sequence_actions() -> None:
-    controller = KuhnGuiController(SimpleKuhnRulesAgent(), seed=42)
+    controller = KuhnGuiController(AlwaysRaiseAgent(), seed=42)
     with pytest.raises(ValueError, match="not currently legal"):
         controller.submit_action("call")
     with pytest.raises(ValueError, match="Finish the current hand"):
@@ -30,7 +30,7 @@ def test_gui_rejects_forged_and_out_of_sequence_actions() -> None:
 
 
 def test_gui_can_complete_showdown_and_start_next_hand() -> None:
-    controller = KuhnGuiController(SimpleKuhnRulesAgent(), seed=42)
+    controller = KuhnGuiController(AlwaysRaiseAgent(), seed=42)
     view = controller.submit_action("check")
     if not view.hand_complete:
         legal_ids = {action.action_id for action in view.legal_actions}
