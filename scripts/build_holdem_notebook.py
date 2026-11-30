@@ -396,9 +396,9 @@ def cells() -> list[dict[str, object]]:
             """
             ## 8. Turn the lab into a submission
 
-            1. Copy `public_features`, `NotebookHoldemAgent`, and `create_agent` into the [Texas Hold'em submission starter](https://github.com/DrGrieggs/PokerAgentSubmissionTemplate/tree/main/templates/holdem), keeping imports from `arena`. Rename the class if you like.
+            1. Copy `public_features`, `NotebookHoldemAgent`, and `create_agent` into the course-provided Texas Hold'em starter directory (`templates/holdem/`), keeping imports from `arena`. Rename the class if you like.
             2. Set `team`, `agent_name`, `game: "holdem"`, `version`, and `authors` in `metadata.json`. Keep every JSON file valid. Add runtime dependencies to `requirements.txt` if needed.
-            3. Run `python validate_submission.py templates/holdem` in the template repository, or `arena test your_submission --game holdem` with the arena installed. Resolve every reported fault.
+            3. Run `python validate_submission.py templates/holdem` if your instructor shared the template repository, or `arena test your_submission --game holdem` with the arena installed. Resolve every reported fault.
             4. Run larger seeded matches and tournaments against several opponents, rotating seats. Record bb/100 and faults. Keep instructor replay files separate from agent code; they contain hidden cards after the hand.
 
             **Next experiments:** distinguish board-only pairs from private pairs; model opponents from action history; account for position and effective stacks; use a real hand evaluator; estimate equity against plausible ranges; compare bet sizes; benchmark under the action deadline. Change one idea at a time and measure it on fresh seeds.
