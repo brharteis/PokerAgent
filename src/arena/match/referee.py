@@ -1,4 +1,4 @@
-"""Referee boundary between untrusted agents and authoritative Kuhn state."""
+"""Referee boundary between untrusted agents and authoritative game state."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from typing import Any, Protocol
 from arena.api.actions import Action, Call, Check, Fold, action_to_dict
 from arena.api.observation import Observation
 from arena.api.results import HandResult
+from arena.games.holdem import HoldemHand
 from arena.games.kuhn import KuhnHand
+from arena.games.leduc import LeducHand
 from arena.match.timeout import ActionTimeoutError, call_with_timeout
 
 LOGGER = logging.getLogger(__name__)
@@ -42,30 +44,42 @@ class HandRun:
     replay: dict[str, Any]
 
 
-class KuhnReferee:
-    """Run one Kuhn hand while treating every agent response as untrusted."""
+class PokerReferee:
+    """Run one hand while treating every agent response as untrusted."""
 
-    def __init__(self, *, action_timeout_seconds: float = 0.1) -> None:
+    def __init__(self, game: str, *, action_timeout_seconds: float = 0.1) -> None:
+        if game not in {"kuhn", "leduc", "holdem"}:
+            raise ValueError(f"Unsupported game: {game}")
         if action_timeout_seconds <= 0:
             raise ValueError("action_timeout_seconds must be positive")
+        self.game = game
         self.action_timeout_seconds = action_timeout_seconds
 
     def play_hand(
         self,
         agents: dict[str, AgentLike],
-        players: tuple[str, str],
+        players: tuple[str, ...],
         *,
         seed: int,
         hand_id: str,
     ) -> HandRun:
-        if set(agents) != set(players):
-            raise ValueError("agents must contain exactly the two seated players")
+        if set(agents) != set(players) or len(agents) != len(players):
+            raise ValueError("agents must contain exactly the seated players")
 
-        hand = KuhnHand(players, seed=seed, hand_id=hand_id)
+        hand: KuhnHand | LeducHand | HoldemHand
+        if self.game == "kuhn":
+            hand = KuhnHand(players, seed=seed, hand_id=hand_id)
+        elif self.game == "leduc":
+            hand = LeducHand(players, seed=seed, hand_id=hand_id)
+        else:
+            hand = HoldemHand(players, seed=seed, hand_id=hand_id)
         faults = {player_id: AgentFaults() for player_id in players}
         events: list[dict[str, Any]] = [
-            {"type": "hand_started", "pot": 2},
-            {"type": "cards_dealt", "count_per_player": 1},
+            {"type": "hand_started", "pot": hand.observe(0).pot},
+            {
+                "type": "cards_dealt",
+                "count_per_player": len(hand.observe(0).private_cards),
+            },
         ]
 
         self._notify_new_hand(agents, hand, players, faults, events)
@@ -89,6 +103,7 @@ class KuhnReferee:
                 observation,
                 legal_actions,
                 faults[player_id],
+                hand,
             )
             action_event: dict[str, Any] = {
                 "type": "action",
@@ -99,10 +114,18 @@ class KuhnReferee:
             if fault_type is not None:
                 action_event["substituted_for"] = fault_type
             events.append(action_event)
+            old_street = observation.street
             hand.apply_action(seat, action)
+            if not hand.finished and hand.observe(seat).street != old_street:
+                events.append(
+                    {
+                        "type": "street_advanced",
+                        "street": hand.observe(seat).street,
+                        "board": list(hand.observe(seat).board_cards),
+                    }
+                )
 
         result = hand.result()
-        dealt_0, dealt_1, undealt = hand.audit_cards()
         events.append(
             {
                 "type": "hand_finished",
@@ -113,14 +136,11 @@ class KuhnReferee:
         )
         replay: dict[str, Any] = {
             "schema_version": 1,
-            "game": "kuhn",
+            "game": self.game,
             "hand_id": hand_id,
             "seed": seed,
             "players": list(players),
-            "button_seat": 0,
-            "starting_stacks": [2, 2],
-            "private_cards": [dealt_0, dealt_1],
-            "undealt_card": undealt,
+            **hand.audit_replay(),
             "events": events,
             "payouts": list(result.payouts),
         }
@@ -132,6 +152,7 @@ class KuhnReferee:
         observation: Observation,
         legal_actions: tuple[Action, ...],
         faults: AgentFaults,
+        hand: KuhnHand | LeducHand | HoldemHand,
     ) -> tuple[Action, str | None]:
         try:
             candidate = call_with_timeout(
@@ -147,7 +168,19 @@ class KuhnReferee:
             LOGGER.exception("Agent crashed in hand %s", observation.hand_id)
             return _safe_action(legal_actions), "crash"
 
-        if not isinstance(candidate, Action) or candidate not in legal_actions:
+        try:
+            valid = isinstance(candidate, Action) and (
+                hand.is_legal_action(candidate)
+                if isinstance(hand, HoldemHand)
+                else candidate in legal_actions
+            )
+        except BaseException:
+            faults.crashes += 1
+            LOGGER.exception(
+                "Agent action could not be validated in %s", observation.hand_id
+            )
+            return _safe_action(legal_actions), "crash"
+        if not valid:
             faults.invalid_actions += 1
             LOGGER.warning(
                 "Agent returned an invalid %s in hand %s",
@@ -160,8 +193,8 @@ class KuhnReferee:
     def _notify_new_hand(
         self,
         agents: dict[str, AgentLike],
-        hand: KuhnHand,
-        players: tuple[str, str],
+        hand: KuhnHand | LeducHand | HoldemHand,
+        players: tuple[str, ...],
         faults: dict[str, AgentFaults],
         events: list[dict[str, Any]],
     ) -> None:
@@ -190,3 +223,10 @@ def _safe_action(legal_actions: tuple[Action, ...]) -> Action:
             if isinstance(action, action_type):
                 return action
     return legal_actions[0]
+
+
+class KuhnReferee(PokerReferee):
+    """Compatibility wrapper for the original Kuhn referee API."""
+
+    def __init__(self, *, action_timeout_seconds: float = 0.1) -> None:
+        super().__init__("kuhn", action_timeout_seconds=action_timeout_seconds)

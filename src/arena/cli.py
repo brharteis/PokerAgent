@@ -1,4 +1,4 @@
-"""Command-line interface for playing, validating, and inspecting Kuhn games."""
+"""Command-line interface for playing, validating, and inspecting poker games."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from arena.baselines import AlwaysRaiseAgent
 from arena.gui import KuhnGuiController, serve_gui
 from arena.match.referee import AgentLike
 from arena.match.replay import load_replays
-from arena.match.runner import run_kuhn_match
+from arena.match.runner import run_match
 from arena.submissions import SubmissionError, load_submission, validate_submission
-from arena.tournament import run_round_robin
+from arena.tournament import run_round_robin, run_table_tournament
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,17 +29,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     test_parser = subparsers.add_parser("test", help="validate a submission")
     test_parser.add_argument("submission", type=Path)
+    test_parser.add_argument(
+        "--game", choices=("kuhn", "leduc", "holdem"), default="kuhn"
+    )
     test_parser.add_argument("--hands", type=int, default=30)
-    test_parser.add_argument("--timeout-ms", type=float, default=100.0)
+    test_parser.add_argument("--timeout-ms", type=float)
 
     play_parser = subparsers.add_parser("play", help="play a heads-up match")
     agent_help = "submission path or 'always-raise'"
     play_parser.add_argument("agent_a", help=agent_help)
     play_parser.add_argument("agent_b", help=agent_help)
-    play_parser.add_argument("--game", choices=("kuhn",), default="kuhn")
+    play_parser.add_argument(
+        "--game", choices=("kuhn", "leduc", "holdem"), default="kuhn"
+    )
     play_parser.add_argument("--hands", type=int, default=1000)
     play_parser.add_argument("--seed", type=int, default=42)
-    play_parser.add_argument("--timeout-ms", type=float, default=100.0)
+    play_parser.add_argument("--timeout-ms", type=float)
     play_parser.add_argument("--replay", type=Path)
 
     human_parser = subparsers.add_parser(
@@ -53,13 +58,16 @@ def build_parser() -> argparse.ArgumentParser:
     human_parser.add_argument("--no-open", action="store_true")
 
     tournament_parser = subparsers.add_parser(
-        "tournament", help="run a round robin over submission directories"
+        "tournament", help="run a tournament over submission directories"
     )
     tournament_parser.add_argument("submissions", type=Path)
-    tournament_parser.add_argument("--game", choices=("kuhn",), default="kuhn")
+    tournament_parser.add_argument(
+        "--game", choices=("kuhn", "leduc", "holdem"), default="kuhn"
+    )
     tournament_parser.add_argument("--hands", type=int, default=1000)
+    tournament_parser.add_argument("--rounds", type=int, default=6)
     tournament_parser.add_argument("--seed", type=int, default=42)
-    tournament_parser.add_argument("--timeout-ms", type=float, default=100.0)
+    tournament_parser.add_argument("--timeout-ms", type=float)
 
     replay_parser = subparsers.add_parser("replay", help="inspect a JSONL replay")
     replay_parser.add_argument("path", type=Path)
@@ -93,8 +101,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _test_command(args: argparse.Namespace) -> int:
     report = validate_submission(
         args.submission,
+        game=args.game,
         hands=args.hands,
-        timeout_seconds=args.timeout_ms / 1000.0,
+        timeout_seconds=_timeout_seconds(args),
     )
     for name, passed, detail in report.checks:
         mark = "✓" if passed else "✗"
@@ -108,18 +117,21 @@ def _play_command(args: argparse.Namespace) -> int:
     if name_a == name_b:
         name_a = f"{name_a}-1"
         name_b = f"{name_b}-2"
-    result = run_kuhn_match(
+    result = run_match(
         {name_a: agent_a, name_b: agent_b},
+        game=args.game,
         hands=args.hands,
         seed=args.seed,
-        action_timeout_seconds=args.timeout_ms / 1000.0,
+        action_timeout_seconds=_timeout_seconds(args),
         replay_path=args.replay,
     )
-    print(f"Kuhn match: {result.hands} hands, seed {result.seed}")
-    print("player               chips   chips/100  timeout  invalid  crashes")
+    print(f"{args.game.title()} match: {result.hands} hands, seed {result.seed}")
+    unit = 2 if args.game == "holdem" else 1
+    score_label = "bb/100" if args.game == "holdem" else "chips/100"
+    print(f"player               chips   {score_label:>9}  timeout  invalid  crashes")
     for index, name in enumerate(result.players):
         chips = result.total_payouts[index]
-        rate = chips * 100.0 / result.hands
+        rate = chips * 100.0 / result.hands / unit
         print(
             f"{name[:20]:20} {chips:7d} {rate:11.2f} "
             f"{result.timeouts[index]:8d} {result.invalid_actions[index]:8d} "
@@ -143,27 +155,39 @@ def _tournament_command(args: argparse.Namespace) -> int:
     factories: dict[str, Callable[[], object]] = {}
     for path in submission_paths:
         first_load = load_submission(path)
-        name = first_load.display_name
+        name = str(first_load.metadata.get("team") or first_load.display_name)
         if name in factories:
             raise ValueError(f"Duplicate agent name: {name!r}")
         factories[name] = _make_submission_factory(path)
 
-    tournament = run_round_robin(
-        factories,
-        hands_per_matchup=args.hands,
-        seed=args.seed,
-        action_timeout_seconds=args.timeout_ms / 1000.0,
-    )
+    if args.game == "holdem":
+        tournament = run_table_tournament(
+            factories,
+            hands_per_matchup=args.hands,
+            rounds=args.rounds,
+            seed=args.seed,
+            action_timeout_seconds=_timeout_seconds(args),
+        )
+    else:
+        tournament = run_round_robin(
+            factories,
+            game=args.game,
+            hands_per_matchup=args.hands,
+            seed=args.seed,
+            action_timeout_seconds=_timeout_seconds(args),
+        )
     print(
-        f"Kuhn round robin: {len(tournament.matches)} matchups, "
+        f"{args.game.title()} tournament: {len(tournament.matches)} matches, "
         f"{args.hands} hands each, seed {args.seed}"
     )
-    print("rank player               hands   chips  chips/100  faults")
+    unit = 2 if args.game == "holdem" else 1
+    score_label = "bb/100" if args.game == "holdem" else "chips/100"
+    print(f"rank player               hands   chips  {score_label:>9}  faults")
     for rank, standing in enumerate(tournament.standings, start=1):
         faults = standing.timeouts + standing.invalid_actions + standing.crashes
         print(
             f"{rank:4d} {standing.player_id[:20]:20} {standing.hands:7d} "
-            f"{standing.total_chips:7d} {standing.chips_per_100:10.2f} "
+            f"{standing.total_chips:7d} {standing.chips_per_100 / unit:10.2f} "
             f"{faults:7d}"
         )
     return 0
@@ -222,6 +246,15 @@ def _make_submission_factory(path: Path) -> Callable[[], object]:
         return load_submission(path).agent
 
     return factory
+
+
+def _timeout_seconds(args: argparse.Namespace) -> float:
+    milliseconds = (
+        args.timeout_ms
+        if args.timeout_ms is not None
+        else {"kuhn": 100.0, "leduc": 250.0, "holdem": 500.0}[args.game]
+    )
+    return milliseconds / 1000.0
 
 
 if __name__ == "__main__":

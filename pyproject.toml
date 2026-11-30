@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "AI Poker Arena contributors" }]
-dependencies = []
+dependencies = ["pokerkit>=0.7.8,<0.8"]
 
 [project.optional-dependencies]
 dev = [
@@ -18,6 +18,7 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
 ]
+reference = ["open-spiel>=1.6,<2"]
 
 [project.scripts]
 arena = "arena.cli:main"

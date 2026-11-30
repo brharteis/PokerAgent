@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 from copy import deepcopy
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from arena.api.observation import Observation
 from arena.api.results import HandResult, MatchContext, MatchResult
 from arena.baselines import AlwaysRaiseAgent
 from arena.match.referee import AgentLike
-from arena.match.runner import run_kuhn_match
+from arena.match.runner import run_match
 
 
 class SubmissionError(Exception):
@@ -46,16 +47,27 @@ class ValidationReport:
 
 
 def load_submission(path: str | Path) -> LoadedSubmission:
-    """Import ``agent.py`` and call its zero-argument ``create_agent`` factory."""
-    directory = Path(path).expanduser().resolve()
-    agent_file = directory / "agent.py"
+    """Import an agent file or submission directory and call ``create_agent``."""
+    resolved = Path(path).expanduser().resolve()
+    directory = resolved.parent if resolved.is_file() else resolved
+    agent_file = resolved if resolved.is_file() else directory / "agent.py"
     if not directory.is_dir():
-        raise SubmissionError(f"Submission directory does not exist: {directory}")
+        raise SubmissionError(f"Submission path does not exist: {resolved}")
+    if agent_file.suffix != ".py":
+        raise SubmissionError(f"Submission must be a Python file: {agent_file}")
     if not agent_file.is_file():
         raise SubmissionError(f"Submission is missing {agent_file.name}")
 
-    metadata = _load_metadata(directory / "metadata.json")
-    digest = hashlib.sha256(str(directory).encode()).hexdigest()[:16]
+    if resolved.is_dir():
+        for json_file in _submission_json_files(directory):
+            if json_file != directory / "metadata.json":
+                _read_json(json_file)
+        metadata = _load_metadata(directory / "metadata.json")
+    else:
+        metadata = {}
+    if resolved.is_file():
+        metadata["agent_name"] = agent_file.stem
+    digest = hashlib.sha256(str(agent_file).encode()).hexdigest()[:16]
     module_name = f"arena_student_{digest}"
     spec = importlib.util.spec_from_file_location(module_name, agent_file)
     if spec is None or spec.loader is None:
@@ -65,24 +77,37 @@ def load_submission(path: str | Path) -> LoadedSubmission:
 
     factory = getattr(module, "create_agent", None)
     if not callable(factory):
-        raise SubmissionError("agent.py must define callable create_agent()")
+        raise SubmissionError(f"{agent_file} must define callable create_agent()")
     try:
         agent = factory()
-    except Exception as exc:
-        raise SubmissionError(f"create_agent() failed: {exc}") from exc
+    except (Exception, SystemExit) as exc:
+        raise SubmissionError(f"create_agent() failed in {agent_file}: {exc}") from exc
     if not callable(getattr(agent, "act", None)):
-        raise SubmissionError("create_agent() returned an object without act()")
-    return LoadedSubmission(path=directory, metadata=metadata, agent=agent)
+        raise SubmissionError(
+            f"create_agent() in {agent_file} returned an object without act()"
+        )
+    return LoadedSubmission(path=resolved, metadata=metadata, agent=agent)
 
 
 def validate_submission(
     path: str | Path,
     *,
+    game: str = "kuhn",
     hands: int = 30,
-    timeout_seconds: float = 0.1,
+    timeout_seconds: float | None = None,
 ) -> ValidationReport:
     """Load a submission and exercise its public contract over repeated hands."""
+    if game not in {"kuhn", "leduc", "holdem"}:
+        raise ValueError(f"Unsupported game: {game}")
+    if timeout_seconds is None:
+        timeout_seconds = {"kuhn": 0.1, "leduc": 0.25, "holdem": 0.5}[game]
     checks: list[tuple[str, bool, str]] = []
+    submission_path = Path(path).expanduser().resolve()
+    if submission_path.is_dir() and not (submission_path / "metadata.json").is_file():
+        metadata_file = submission_path / "metadata.json"
+        return ValidationReport(
+            (("metadata JSON exists", False, f"Missing JSON file: {metadata_file}"),)
+        )
     try:
         loaded = load_submission(path)
     except SubmissionError as exc:
@@ -90,7 +115,7 @@ def validate_submission(
 
     checks.extend(
         [
-            ("submission imports", True, str(loaded.path / "agent.py")),
+            ("submission imports", True, str(loaded.path)),
             ("create_agent exists", True, "factory returned an agent"),
             ("agent initializes", True, type(loaded.agent).__name__),
         ]
@@ -99,8 +124,9 @@ def validate_submission(
     if loaded.display_name == baseline_name:
         baseline_name = "BuiltInAlwaysRaise"
     checked_agent = _ValidationAgent(loaded.agent)
-    result = run_kuhn_match(
+    result = run_match(
         {loaded.display_name: checked_agent, baseline_name: AlwaysRaiseAgent()},
+        game=game,
         hands=hands,
         seed=2027,
         action_timeout_seconds=timeout_seconds,
@@ -138,11 +164,12 @@ def validate_submission(
 
     second_load = load_submission(path)
     second_agent = _ValidationAgent(second_load.agent)
-    second_result = run_kuhn_match(
+    second_result = run_match(
         {
             second_load.display_name: second_agent,
             baseline_name: AlwaysRaiseAgent(),
         },
+        game=game,
         hands=hands,
         seed=2027,
         action_timeout_seconds=timeout_seconds,
@@ -221,13 +248,78 @@ def _action_key(candidate: object) -> str:
 def _load_metadata(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise SubmissionError(f"Invalid metadata.json: {exc}") from exc
+    value = _read_json(path)
     if not isinstance(value, dict):
-        raise SubmissionError("metadata.json must contain a JSON object")
+        raise SubmissionError(f"JSON file {path} must contain an object")
     return value
+
+
+def _submission_json_files(directory: Path) -> list[Path]:
+    """Find submission JSON, skipping generated environment and cache folders."""
+    ignored = {
+        ".git",
+        ".venv",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".ipynb_checkpoints",
+        "__pycache__",
+        "build",
+        "dist",
+        "node_modules",
+    }
+
+    def report_walk_error(error: OSError) -> None:
+        raise SubmissionError(
+            f"Cannot scan JSON files in submission {directory}: {error}"
+        ) from error
+
+    paths: list[Path] = []
+    for root, dirs, files in os.walk(directory, onerror=report_walk_error):
+        dirs[:] = sorted(name for name in dirs if name not in ignored)
+        paths.extend(
+            Path(root) / name
+            for name in sorted(files)
+            if name.lower().endswith(".json")
+        )
+    return sorted(paths)
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        source = path.read_text(encoding="utf-8-sig")
+    except UnicodeError as exc:
+        raise SubmissionError(
+            f"Cannot decode JSON file {path} as UTF-8: {exc}"
+        ) from exc
+    except OSError as exc:
+        raise SubmissionError(f"Cannot read JSON file {path}: {exc}") from exc
+    try:
+        value = json.loads(
+            source,
+            object_pairs_hook=_unique_json_keys,
+            parse_constant=_reject_json_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise SubmissionError(
+            f"Invalid JSON in {path}:{exc.lineno}:{exc.colno}: {exc.msg}"
+        ) from exc
+    except ValueError as exc:
+        raise SubmissionError(f"Invalid JSON in {path}: {exc}") from exc
+    return value
+
+
+def _unique_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"nonstandard number {value!r}")
 
 
 def _execute_module(
@@ -241,8 +333,8 @@ def _execute_module(
     sys.modules[module_name] = module
     try:
         loader.exec_module(module)
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         sys.modules.pop(module_name, None)
-        raise SubmissionError(f"Importing agent.py failed: {exc}") from exc
+        raise SubmissionError(f"Importing {module.__file__} failed: {exc}") from exc
     finally:
         sys.path[:] = old_path

@@ -33,11 +33,35 @@ class ReplayWriter:
 
 def load_replays(path: str | Path) -> Iterator[dict[str, Any]]:
     """Yield validated top-level JSON objects from a replay JSONL file."""
-    with Path(path).open(encoding="utf-8") as replay_file:
-        for line_number, line in enumerate(replay_file, start=1):
-            if not line.strip():
-                continue
-            value = json.loads(line)
-            if not isinstance(value, dict):
-                raise ValueError(f"Replay line {line_number} is not a JSON object")
-            yield value
+    replay_path = Path(path).expanduser().resolve()
+    try:
+        with replay_path.open(encoding="utf-8-sig") as replay_file:
+            for line_number, line in enumerate(replay_file, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    value = json.loads(line, parse_constant=_reject_constant)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"Invalid JSON in {replay_path}:{line_number}:"
+                        f"{exc.colno}: {exc.msg}"
+                    ) from exc
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Invalid JSON in {replay_path}:{line_number}: {exc}"
+                    ) from exc
+                if not isinstance(value, dict):
+                    raise ValueError(
+                        f"JSON record in {replay_path}:{line_number} must be an object"
+                    )
+                yield value
+    except UnicodeError as exc:
+        raise ValueError(
+            f"Cannot decode JSON file {replay_path} as UTF-8: {exc}"
+        ) from exc
+    except OSError as exc:
+        raise ValueError(f"Cannot read JSON file {replay_path}: {exc}") from exc
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError(f"nonstandard number {value!r}")

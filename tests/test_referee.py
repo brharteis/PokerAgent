@@ -36,6 +36,20 @@ class SlowAgent:
         return legal_actions[0]
 
 
+class BadEqualityAction(Action):
+    def __eq__(self, other: object) -> bool:
+        del other
+        raise RuntimeError("bad equality")
+
+
+class BadEqualityAgent:
+    def act(
+        self, observation: Observation, legal_actions: tuple[Action, ...]
+    ) -> Action:
+        del observation, legal_actions
+        return BadEqualityAction()
+
+
 def test_invalid_actions_are_counted_and_do_not_abort_match() -> None:
     result = run_kuhn_match(
         {"bad": InvalidAgent(), "safe": AlwaysRaiseAgent()}, hands=4, seed=3
@@ -48,6 +62,14 @@ def test_invalid_actions_are_counted_and_do_not_abort_match() -> None:
 def test_crashes_are_counted_and_do_not_abort_match() -> None:
     result = run_kuhn_match(
         {"bad": CrashingAgent(), "safe": AlwaysRaiseAgent()}, hands=4, seed=3
+    )
+    assert result.crashes[0] > 0
+    assert sum(result.total_payouts) == 0
+
+
+def test_bad_action_equality_does_not_abort_match() -> None:
+    result = run_kuhn_match(
+        {"bad": BadEqualityAgent(), "safe": AlwaysRaiseAgent()}, hands=4, seed=3
     )
     assert result.crashes[0] > 0
     assert sum(result.total_payouts) == 0

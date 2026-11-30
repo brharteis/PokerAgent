@@ -42,3 +42,5 @@ class Observation:
     action_history: tuple[ObservedAction, ...]
     street: str
     toy_private_card: str | None = None
+    min_raise_to: int | None = None
+    max_raise_to: int | None = None

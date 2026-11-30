@@ -6,6 +6,7 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+.ipynb_checkpoints/
 .venv/
 .coverage
 coverage.xml
@@ -21,3 +22,4 @@ AGENTS.md
 
 data/replays/*.jsonl
 data/*.sqlite*
+data/tournaments/

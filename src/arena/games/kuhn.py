@@ -183,6 +183,15 @@ class KuhnHand:
             raise HandFinishedError("Audit data is available only after the hand")
         return (self._cards[0], self._cards[1], self._undealt_card)
 
+    def audit_replay(self) -> dict[str, object]:
+        dealt_0, dealt_1, undealt = self.audit_cards()
+        return {
+            "private_cards": [dealt_0, dealt_1],
+            "undealt_card": undealt,
+            "starting_stacks": [2, 2],
+            "button_seat": 0,
+        }
+
     def _is_terminal(self) -> bool:
         names = tuple(action_name(item.action) for item in self._history)
         return names in {
