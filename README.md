@@ -217,6 +217,9 @@ per 100 hands, with one big blind equal to two chips. See the
 [Texas Hold'em tournament rules](docs/tournament_rules.md) for scheduling,
 scoring, fault handling, and audit details.
 
+For a ready-made nine-team test field, use the
+[seeded random Hold'em submissions](examples/holdem_random_tournament/README.md).
+
 ### Detailed tournament dashboard from submission folders
 
 Put at least two complete submission folders in one directory. Each folder needs

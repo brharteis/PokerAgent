@@ -1,0 +1,9 @@
+{
+  "team": "Random 08 - Pot Pressure",
+  "agent_name": "Pot Pressure",
+  "version": "1.0",
+  "authors": [
+    "AI Poker Arena"
+  ],
+  "game": "holdem"
+}

@@ -1,0 +1,9 @@
+{
+  "team": "Random 07 - Frequent Bluffer",
+  "agent_name": "Frequent Bluffer",
+  "version": "1.0",
+  "authors": [
+    "AI Poker Arena"
+  ],
+  "game": "holdem"
+}

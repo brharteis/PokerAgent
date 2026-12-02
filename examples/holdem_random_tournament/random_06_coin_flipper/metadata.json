@@ -1,0 +1,9 @@
+{
+  "team": "Random 06 - Coin Flipper",
+  "agent_name": "Coin Flipper",
+  "version": "1.0",
+  "authors": [
+    "AI Poker Arena"
+  ],
+  "game": "holdem"
+}

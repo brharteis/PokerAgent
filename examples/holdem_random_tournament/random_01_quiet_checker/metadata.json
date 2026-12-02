@@ -1,0 +1,9 @@
+{
+  "team": "Random 01 - Quiet Checker",
+  "agent_name": "Quiet Checker",
+  "version": "1.0",
+  "authors": [
+    "AI Poker Arena"
+  ],
+  "game": "holdem"
+}

@@ -1,0 +1,9 @@
+{
+  "team": "Random 03 - Careful Caller",
+  "agent_name": "Careful Caller",
+  "version": "1.0",
+  "authors": [
+    "AI Poker Arena"
+  ],
+  "game": "holdem"
+}

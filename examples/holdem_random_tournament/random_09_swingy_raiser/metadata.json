@@ -1,0 +1,9 @@
+{
+  "team": "Random 09 - Swingy Raiser",
+  "agent_name": "Swingy Raiser",
+  "version": "1.0",
+  "authors": [
+    "AI Poker Arena"
+  ],
+  "game": "holdem"
+}
