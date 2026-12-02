@@ -1,5 +1,4 @@
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -77,8 +76,21 @@ def test_submission_folders_use_team_and_preserve_metadata(tmp_path) -> None:
     submissions.mkdir()
     example = submissions / "student_upload_001"
     example.mkdir()
-    shutil.copy2(ROOT / "example_submission/agent.py", example / "agent.py")
-    shutil.copy2(ROOT / "example_submission/metadata.json", example / "metadata.json")
+    (example / "agent.py").write_text(
+        """class Agent:
+    def act(self, observation, legal_actions):
+        return legal_actions[0]
+def create_agent():
+    return Agent()
+""",
+        encoding="utf-8",
+    )
+    (example / "metadata.json").write_text(
+        json.dumps(
+            {"team": "AgentRaj", "agent_name": "Example", "authors": ["a", "b", "c"]}
+        ),
+        encoding="utf-8",
+    )
     other = submissions / "student_upload_002"
     other.mkdir()
     (other / "agent.py").write_text(
@@ -246,6 +258,7 @@ def create_agent():
             "4",
             "--rounds",
             "2",
+            *(["--table-sizes", "2"] if game == "holdem" else []),
             "--output",
             str(output),
         ],
@@ -257,7 +270,10 @@ def create_agent():
     assert run.returncode == 0, run.stderr
     report = json.loads((output / "report.json").read_text(encoding="utf-8"))
     assert report["game"] == game
-    assert report["total_hands"] == (8 if game == "holdem" else 12)
+    if game == "holdem":
+        assert report["table_sizes"] == [2]
+        assert report["hands_per_size"] == 8
+    assert report["total_hands"] == 12
     assert sum(row["chips"] for row in report["agents"]) == 0
     assert all(row["hands"] == 8 for row in report["agents"])
     assert all(

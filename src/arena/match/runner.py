@@ -30,8 +30,8 @@ def run_match(
         raise ValueError(f"Unsupported game: {game}")
     if game in {"kuhn", "leduc"} and len(agents) != 2:
         raise ValueError(f"A {game} match requires exactly two agents")
-    if game == "holdem" and not 2 <= len(agents) <= 6:
-        raise ValueError("A Hold'em match requires two to six agents")
+    if game == "holdem" and not 2 <= len(agents) <= 9:
+        raise ValueError("A Hold'em match requires two to nine agents")
     if hands <= 0:
         raise ValueError("hands must be positive")
     player_ids = tuple(agents)

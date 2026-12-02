@@ -1,3 +1,4 @@
+import json
 from dataclasses import asdict
 
 import pytest
@@ -120,8 +121,6 @@ def test_holdem_six_seat_rotation_and_replay(tmp_path) -> None:
     second = run_match(players, game="holdem", hands=6, seed=3)
     assert first == second
     assert sum(first.total_payouts) == 0
-    import json
-
     hands = [json.loads(line) for line in replay.read_text().splitlines()]
     assert len(hands) == 6
     assert all(len(hand["players"]) == 6 for hand in hands)
@@ -136,6 +135,20 @@ def test_holdem_six_seat_rotation_and_replay(tmp_path) -> None:
             + hand["undealt_cards"]
         )
         assert len(cards) == len(set(cards)) == 52
+
+
+def test_holdem_nine_seats_rotate_and_replay(tmp_path) -> None:
+    players = {f"team-{seat}": PassiveAgent() for seat in range(9)}
+    replay = tmp_path / "nine-seat.jsonl"
+    first = run_match(players, game="holdem", hands=9, seed=31, replay_path=replay)
+    second = run_match(players, game="holdem", hands=9, seed=31)
+    assert first.total_payouts == second.total_payouts
+    assert sum(first.total_payouts) == 0
+    hands = [json.loads(line) for line in replay.read_text().splitlines()]
+    assert len(hands) == 9
+    assert all(len(hand["players"]) == 9 for hand in hands)
+    assert {hand["players"][0] for hand in hands} == set(players)
+    assert all(len(hand["private_cards"]) == 9 for hand in hands)
 
 
 def test_holdem_fold_settles_without_board() -> None:

@@ -47,7 +47,7 @@ beats a high card. Its rules follow [OpenSpiel's two-player Leduc game](https://
 
 Hold'em uses [PokerKit](https://pokerkit.readthedocs.io/en/stable/reference.html)
 for betting, hand evaluation, all-ins, side pots, and split
-pots. It seats two to six agents, starts each hand with 200 chips per player,
+pots. It seats two to nine agents, starts each hand with 200 chips per player,
 posts 1/2 blinds with no ante, and rotates seats every hand. The current public
 action tuple offers fold, check/call, and legal concrete raise suggestions:
 minimum, half pot, pot, and all-in, deduplicated. Half pot is rounded up from
@@ -204,21 +204,23 @@ Use the same `act(observation, legal_actions)` interface for the other games:
 uv run arena play ./submissions/team_a ./submissions/team_b \
   --game leduc --hands 1000 --seed 42
 uv run arena tournament ./submissions --game holdem \
-  --hands 1000 --rounds 6 --seed 42
+  --table-sizes 2 6 9 --hands 1000 --rounds 6 --seed 42
 uv run arena test ./submissions/team_a --game leduc
 uv run arena test ./submissions/team_a --game holdem
 ```
 
-Leduc tournaments play every pair. Hold'em tournaments shuffle teams into
-tables of two to six each round; all teams play the same number of hands. Each
-hand cyclically rotates the seats. Hold'em scores are reported in big blinds
-per 100 hands, with one big blind equal to two chips.
+Leduc tournaments play every pair. Hold'em tournaments use exact 2, 6, and
+9-seat tables when enough teams enter; `--table-sizes` selects a subset.
+`--hands` is a target per team per table size, rounded up as needed for equal
+exposure and complete seat rotation. Hold'em scores are reported in big blinds
+per 100 hands, with one big blind equal to two chips. See the
+[Texas Hold'em tournament rules](docs/tournament_rules.md) for scheduling,
+scoring, fault handling, and audit details.
 
 ### Detailed tournament dashboard from submission folders
 
 Put at least two complete submission folders in one directory. Each folder needs
-`agent.py` with `create_agent()` and a `metadata.json` like the supplied
-`example_submission`. The scoreboard uses `team` from metadata; the dashboard and
+`agent.py` with `create_agent()` and a `metadata.json`. The scoreboard uses `team` from metadata; the dashboard and
 reports also show `agent_name`, `version`, and `authors`. The full metadata object
 is retained in `report.json`. Direct `.py` files remain supported; their file
 stems are used as team and agent names.
@@ -241,7 +243,7 @@ uv run python scripts/run_tournament.py ./submissions \
 uv run python scripts/run_tournament.py ./submissions \
   --game leduc --hands 10000 --seed 42
 uv run python scripts/run_tournament.py ./submissions \
-  --game holdem --hands 1000 --rounds 6 --seed 42
+  --game holdem --table-sizes 2 6 9 --hands 1000 --rounds 6 --seed 42
 ```
 
 The output directory must be new or empty. Open `dashboard.html` in a browser for

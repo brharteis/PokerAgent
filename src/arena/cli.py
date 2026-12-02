@@ -66,6 +66,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tournament_parser.add_argument("--hands", type=int, default=1000)
     tournament_parser.add_argument("--rounds", type=int, default=6)
+    tournament_parser.add_argument(
+        "--table-sizes",
+        nargs="+",
+        type=int,
+        metavar="SEATS",
+        help="Hold'em table sizes from 2 6 9 (default: all feasible sizes)",
+    )
     tournament_parser.add_argument("--seed", type=int, default=42)
     tournament_parser.add_argument("--timeout-ms", type=float)
 
@@ -143,6 +150,8 @@ def _play_command(args: argparse.Namespace) -> int:
 
 
 def _tournament_command(args: argparse.Namespace) -> int:
+    if args.table_sizes is not None and args.game != "holdem":
+        raise ValueError("--table-sizes is only valid with --game holdem")
     root = args.submissions.expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"Submission directory does not exist: {root}")
@@ -165,6 +174,7 @@ def _tournament_command(args: argparse.Namespace) -> int:
             factories,
             hands_per_matchup=args.hands,
             rounds=args.rounds,
+            table_sizes=tuple(args.table_sizes) if args.table_sizes else None,
             seed=args.seed,
             action_timeout_seconds=_timeout_seconds(args),
         )
@@ -178,8 +188,15 @@ def _tournament_command(args: argparse.Namespace) -> int:
         )
     print(
         f"{args.game.title()} tournament: {len(tournament.matches)} matches, "
-        f"{args.hands} hands each, seed {args.seed}"
+        f"seed {args.seed}"
     )
+    if args.game == "holdem":
+        print(
+            f"Table sizes: {', '.join(map(str, tournament.table_sizes))}; "
+            f"{tournament.hands_per_size} hands per team per size"
+        )
+    else:
+        print(f"{args.hands} hands per matchup")
     unit = 2 if args.game == "holdem" else 1
     score_label = "bb/100" if args.game == "holdem" else "chips/100"
     print(f"rank player               hands   chips  {score_label:>9}  faults")

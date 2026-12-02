@@ -1,4 +1,4 @@
-"""Run a Kuhn round robin from submission directories or .py agents.
+"""Run a poker tournament from submission directories or .py agents.
 
 Usage: uv run python scripts/run_tournament.py ./submissions --hands 1000
 Each submission directory needs agent.py with create_agent() and metadata.json.
@@ -72,9 +72,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--game", choices=("kuhn", "leduc", "holdem"), default="kuhn")
     parser.add_argument(
-        "--hands", type=int, default=1000, help="hands per matchup/table"
+        "--hands",
+        type=int,
+        default=1000,
+        help=(
+            "hands per toy-game matchup, or target hands per team per "
+            "Hold'em table size"
+        ),
     )
-    parser.add_argument("--rounds", type=int, default=6, help="Hold'em table shuffles")
+    parser.add_argument("--rounds", type=int, default=6, help="Hold'em seating cycles")
+    parser.add_argument(
+        "--table-sizes",
+        nargs="+",
+        type=int,
+        metavar="SEATS",
+        help="Hold'em table sizes, selected from 2 6 9 (default: all feasible sizes)",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--timeout-ms", type=float)
     parser.add_argument("--output", type=Path, help="new report directory")
@@ -94,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--timeout-ms must be a positive finite number")
         if args.rounds <= 0:
             raise ValueError("--rounds must be positive")
+        if args.table_sizes is not None and args.game != "holdem":
+            raise ValueError("--table-sizes is only valid with --game holdem")
         paths = _sources(root)
 
         factories = {}
@@ -163,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                 factories,
                 hands_per_matchup=args.hands,
                 rounds=args.rounds,
+                table_sizes=tuple(args.table_sizes) if args.table_sizes else None,
                 seed=args.seed,
                 action_timeout_seconds=timeout_ms / 1000,
                 replay_dir=replay_dir,
@@ -199,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
         f"{args.game.title()} tournament: {report['total_hands']} hands, "
         f"seed {args.seed}"
     )
+    if args.game == "holdem":
+        print(
+            f"Table sizes: {', '.join(map(str, report['table_sizes']))}; "
+            f"{report['hands_per_size']} hands per team per size"
+        )
     score_label = "bb/100" if args.game == "holdem" else "chips/100"
     print(f"rank team                     chips   {score_label:>9}   SE/100  faults")
     for agent in report["agents"]:

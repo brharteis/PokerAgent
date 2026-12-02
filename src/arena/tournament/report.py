@@ -25,7 +25,7 @@ class _AgentStats:
     showdowns: int = 0
     actions: Counter[str] = field(default_factory=Counter)
     seats: dict[str, dict[str, int]] = field(default_factory=dict)
-    table_sizes: dict[str, dict[str, int]] = field(default_factory=dict)
+    table_sizes: dict[str, dict[str, int | float]] = field(default_factory=dict)
     opponents: dict[str, dict[str, int]] = field(default_factory=dict)
     trend: list[list[int]] = field(default_factory=lambda: [[0, 0]])
 
@@ -45,11 +45,11 @@ def _validated_hand(
     events = hand.get("events")
     if (
         not isinstance(players, list)
-        or not 2 <= len(players) <= 6
+        or not 2 <= len(players) <= 9
         or not all(isinstance(name, str) for name in players)
     ):
         raise ValueError(
-            f"Invalid replay record {location}: players must name 2–6 seats"
+            f"Invalid replay record {location}: players must name 2–9 seats"
         )
     if (
         not isinstance(payouts, list)
@@ -133,8 +133,11 @@ def build_report(
                     opponent_row["hands"] += 1
                     opponent_row["chips"] += payout
                 # Keep the dashboard small even for long grading runs.
-                expected_hands = result.hands_per_matchup * (
-                    result.rounds if result.game == "holdem" else len(stats) - 1
+                expected_hands = (
+                    (result.hands_per_size or result.hands_per_matchup)
+                    * len(result.table_sizes)
+                    if result.game == "holdem"
+                    else result.hands_per_matchup * (len(stats) - 1)
                 )
                 stride = max(1, expected_hands // 200)
                 if row.hands % stride == 0:
@@ -177,6 +180,10 @@ def build_report(
             raise ValueError(f"Replay totals disagree for {standing.player_id}")
         if row.trend[-1] != [row.hands, row.chips]:
             row.trend.append([row.hands, row.chips])
+        for table_row in row.table_sizes.values():
+            table_row["chips_per_100"] = 100 * table_row["chips"] / table_row["hands"]
+            if result.game == "holdem":
+                table_row["bb_per_100"] = table_row["chips_per_100"] / 2
         variance = (
             (row.sum_squares - row.chips * row.chips / row.hands) / (row.hands - 1)
             if row.hands > 1
@@ -219,7 +226,12 @@ def build_report(
         "game": result.game,
         "seed": result.seed,
         "hands_per_matchup": result.hands_per_matchup,
+        "requested_hands_per_size": result.hands_per_matchup
+        if result.game == "holdem"
+        else None,
         "rounds": result.rounds,
+        "table_sizes": list(result.table_sizes),
+        "hands_per_size": result.hands_per_size,
         "total_hands": sum(match.hands for match in result.matches),
         "timeout_ms": timeout_ms,
         "agents": agents,
@@ -234,8 +246,8 @@ def build_report(
             "pairwise zero-sum results."
             if result.game == "holdem"
             else "Opponent rows are heads-up results.",
-            "Tables can have two to six seats when the number of teams is not a "
-            "multiple of six; table-size exposure is reported per agent."
+            "Hold'em tables use the selected exact sizes; each team receives the "
+            "same number of hands at every size."
             if result.game == "holdem"
             else "Each toy-game matchup has two seats.",
             "Action counts include referee fallback actions after agent faults.",
@@ -262,6 +274,9 @@ def write_report(report: dict[str, Any], output_dir: Path) -> None:
         "chips",
         "chips_per_100",
         "bb_per_100",
+        "bb_per_100_2",
+        "bb_per_100_6",
+        "bb_per_100_9",
         "standard_error_per_100",
         "wins",
         "losses",
@@ -290,6 +305,10 @@ def write_report(report: dict[str, Any], output_dir: Path) -> None:
                     if key == "authors" and isinstance(agent["authors"], list)
                     else _csv_text(agent[key])
                     if key in {"team", "agent_name", "version", "source"}
+                    else agent["table_sizes"]
+                    .get(key.removeprefix("bb_per_100_"), {})
+                    .get("bb_per_100", "")
+                    if key.startswith("bb_per_100_")
                     else agent[key]
                     for key in columns
                 }
@@ -303,23 +322,36 @@ def write_report(report: dict[str, Any], output_dir: Path) -> None:
         else f"# {report['game'].title()} tournament report",
         "",
         f"Seed: {report['seed']} · {report['total_hands']} hands · "
-        f"{report['hands_per_matchup']} hands per "
-        f"{'table' if is_holdem else 'matchup'} · "
-        f"{report['timeout_ms']:g} ms action timeout",
+        + (
+            f"{report['hands_per_size']} hands per team per table size "
+            f"({', '.join(map(str, report['table_sizes']))} seats)"
+            f" from a {report['requested_hands_per_size']}-hand target"
+            if is_holdem
+            else f"{report['hands_per_matchup']} hands per matchup"
+        )
+        + " · "
+        + f"{report['timeout_ms']:g} ms action timeout",
         "",
         f"| Rank | Team | Agent | Version | Hands | Chips | {score_label} | "
-        "SE/100 | W–L–P | Showdowns | Faults |",
-        "| ---: | :--- | :--- | :--- | ---: | ---: | ---: | ---: | :--- | "
-        "---: | ---: |",
+        + "".join(f"{size}-seat bb/100 | " for size in report["table_sizes"])
+        + "SE/100 | W–L–P | Showdowns | Faults |",
+        "| ---: | :--- | :--- | :--- | ---: | ---: | ---: | "
+        + "---: | " * len(report["table_sizes"])
+        + "---: | :--- | ---: | ---: |",
     ]
     for agent in report["agents"]:
         faults = agent["timeouts"] + agent["invalid_actions"] + agent["crashes"]
+        size_scores = "".join(
+            f"{agent['table_sizes'][str(size)]['bb_per_100']:+.2f} | "
+            for size in report["table_sizes"]
+        )
         lines.append(
             f"| {agent['rank']} | {agent['team'].replace('|', '&#124;')} | "
             f"{agent['agent_name'].replace('|', '&#124;')} | "
             f"{agent['version'].replace('|', '&#124;')} | "
             f"{agent['hands']} | {agent['chips']:+d} | "
             f"{(agent['bb_per_100'] if is_holdem else agent['chips_per_100']):+.2f} | "
+            f"{size_scores}"
             f"{(agent['standard_error_per_100'] / (2 if is_holdem else 1)):.2f} | "
             f"{agent['wins']}–{agent['losses']}–{agent['pushes']} | "
             f"{agent['showdowns']} | {faults} |"
@@ -337,6 +369,7 @@ def write_report(report: dict[str, Any], output_dir: Path) -> None:
         )
         table_text = "; ".join(
             f"{size} players: {value['chips']:+d} chips / {value['hands']} hands"
+            + (f" ({value['bb_per_100']:+.2f} bb/100)" if is_holdem else "")
             for size, value in agent["table_sizes"].items()
         )
         lines.extend(

@@ -32,7 +32,7 @@ _DECK = tuple(f"{rank}{suit}" for rank in "23456789TJQKA" for suit in "cdhs")
 
 
 class HoldemHand:
-    """A two-to-six-player hand with arbitrary legal integer raise sizes."""
+    """A two-to-nine-player hand with arbitrary legal integer raise sizes."""
 
     game = "holdem"
 
@@ -47,8 +47,8 @@ class HoldemHand:
         small_blind: int = 1,
         big_blind: int = 2,
     ) -> None:
-        if not 2 <= len(players) <= 6 or len(set(players)) != len(players):
-            raise ValueError("Hold'em requires two to six distinct players")
+        if not 2 <= len(players) <= 9 or len(set(players)) != len(players):
+            raise ValueError("Hold'em requires two to nine distinct players")
         stacks = (
             tuple(starting_stacks)
             if starting_stacks is not None
