@@ -71,7 +71,7 @@ def cells() -> list[dict[str, object]]:
 
             [Open in Google Colab](https://colab.research.google.com/github/grieggs/AIPokerArena/blob/main/notebooks/03_build_a_holdem_agent.ipynb)
 
-            **Goal:** turn public poker information into a legal, testable `act(observation, legal_actions)` policy. We will inspect real observations, map the possible decision states, write a deliberately simple agent, and evaluate it at a rotating table.
+            **Goal:** turn public poker information into a legal, testable `act(observation, legal_actions)` policy. We will inspect real observations, map the possible decision states, write a deliberately simple agent, and evaluate it at rotating 2-, 6-, and 9-player tables.
 
             You do **not** need PokerKit or referee internals to write an agent. The referee deals cards, enforces betting, and settles side pots. Your agent sees its own cards, the public board and betting state, and a tuple of legal actions. It cannot see opponent hole cards, the deck, future board cards, or the RNG.
 
@@ -300,7 +300,7 @@ def cells() -> list[dict[str, object]]:
             """
             ## 5. Build a small feature extractor
 
-            A first policy needs a compact description of the situation. The function below uses only visible cards and public state. It notices pocket pairs, a hole-card rank matching the board, an ace in hand, how many opponents remain, and how many opponent raises have appeared. It is **not** a complete hand evaluator: it misses flushes, straights, kickers, board-only hands, and ties. Those omissions are deliberate starting points for improvement.
+            A first policy needs a compact description of the situation. The function below uses only visible cards and public state. It notices pocket pairs, a hole-card rank matching the board, an ace in hand, how many opponents remain, and how many opponent raises have appeared. `observation.players` can contain 2, 6, or 9 seats in the class tournament, so derive opponent counts from the observation instead of assuming a fixed table. It is **not** a complete hand evaluator: it misses flushes, straights, kickers, board-only hands, and ties. Those omissions are deliberate starting points for improvement.
             """
         ),
         code(
@@ -371,25 +371,29 @@ def cells() -> list[dict[str, object]]:
             """
             ## 7. Evaluate at a rotating table
 
-            A few hands tell you whether the code runs, not whether it is strong. The arena rotates seats and uses deterministic hand seeds. The primary Hold'em metric is **big blinds per 100 hands** (`bb/100`); this notebook uses 1/2 blinds, so one big blind is two chips. Compare several fresh seeds and opponents, and inspect timeouts, invalid actions, and crashes. A large apparent win rate over a tiny sample can be variance.
+            A few hands tell you whether the code runs, not whether it is strong. The arena rotates seats and uses deterministic hand seeds. The class tournament uses exact **2-, 6-, and 9-player tables** when enough teams enter, and reports an overall score plus bb/100 for each size. This notebook checks that one agent works at all three sizes. It uses 1/2 blinds, so one big blind is two chips. Compare several fresh seeds and opponents, and inspect timeouts, invalid actions, and crashes. A large apparent win rate over a tiny sample can be variance.
             """
         ),
         code(
             """
-            for seed in (101, 102, 103):
-                agents = {"student": create_agent(), "bettor": OneBetPerStreet()}
-                agents.update({f"passive_{seat}": ObservationRecorder() for seat in range(4)})
-                result = run_match(
-                    agents, game="holdem", hands=60, seed=seed,
-                    action_timeout_seconds=0.5,
-                )
-                bb_per_100 = 100 * result.payout_for("student") / (result.hands * 2)
-                faults = tuple(sum(values) for values in
-                               (result.timeouts, result.invalid_actions, result.crashes))
-                print(f"seed {seed}: {bb_per_100:+.1f} bb/100; "
-                      f"timeouts, invalid actions, crashes = {faults}")
-                assert sum(result.total_payouts) == 0
-                assert faults == (0, 0, 0)
+            for table_size in (2, 6, 9):
+                chips, hands = 0, 0
+                for seed in (101, 102, 103):
+                    agents = {"student": create_agent(), "bettor": OneBetPerStreet()}
+                    agents.update({f"passive_{seat}": ObservationRecorder()
+                                   for seat in range(table_size - 2)})
+                    result = run_match(
+                        agents, game="holdem", hands=18, seed=seed,
+                        action_timeout_seconds=0.5,
+                    )
+                    chips += result.payout_for("student")
+                    hands += result.hands
+                    faults = tuple(sum(values) for values in
+                                   (result.timeouts, result.invalid_actions, result.crashes))
+                    assert sum(result.total_payouts) == 0
+                    assert faults == (0, 0, 0)
+                print(f"{table_size} players: {100 * chips / (hands * 2):+.1f} bb/100 "
+                      f"over {hands} hands; no faults")
             """
         ),
         markdown(
@@ -399,7 +403,9 @@ def cells() -> list[dict[str, object]]:
             1. Copy `public_features`, `NotebookHoldemAgent`, and `create_agent` into the course-provided Texas Hold'em starter directory (`templates/holdem/`), keeping imports from `arena`. Rename the class if you like.
             2. Set `team`, `agent_name`, `game: "holdem"`, `version`, and `authors` in `metadata.json`. Keep every JSON file valid. Add runtime dependencies to `requirements.txt` if needed.
             3. Run `python validate_submission.py templates/holdem` if your instructor shared the template repository, or `arena test your_submission --game holdem` with the arena installed. Resolve every reported fault.
-            4. Run larger seeded matches and tournaments against several opponents, rotating seats. Record bb/100 and faults. Keep instructor replay files separate from agent code; they contain hidden cards after the hand.
+            4. Run larger seeded matches and tournaments against several opponents, rotating seats. Check 2-, 6-, and 9-player bb/100 separately as well as the overall score and faults. The `--hands` tournament option is a target *per team per table size* and may be rounded up to balance exposure. Keep instructor replay files separate from agent code; they contain hidden cards after the hand.
+
+            For the class format, put at least nine submissions under `submissions/` and run `uv run python scripts/run_tournament.py submissions/ --game holdem --table-sizes 2 6 9 --hands 1000 --rounds 6 --seed 42`. See the [tournament rules](https://github.com/grieggs/AIPokerArena/blob/main/docs/tournament_rules.md) for scheduling, scoring, and fault handling.
 
             **Next experiments:** distinguish board-only pairs from private pairs; model opponents from action history; account for position and effective stacks; use a real hand evaluator; estimate equity against plausible ranges; compare bet sizes; benchmark under the action deadline. Change one idea at a time and measure it on fresh seeds.
 
