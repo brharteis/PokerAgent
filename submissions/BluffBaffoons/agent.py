@@ -2,8 +2,11 @@
 
 Strategy in one paragraph:
 - Preflop, score the two hole cards with a simplified Chen formula. Raise strong
-  hands, call cheaply with playable hands, and fold the rest. Only bluff now 
-  and then when nobody has bet.
+  hands, call cheaply with playable hands, and fold the rest.
+- Postflop, grade the made hand (ignoring board-only strength; a board pair
+  plus one of ours counts as one pair). Bet strong hands for value, call by
+  pot odds, and cap how much of our stack one pair or a draw may risk.
+- Only bluff now and then when nobody has bet.
 
 """
 
@@ -21,6 +24,15 @@ HIGH_CARD, PAIR, TWO_PAIR, TRIPS, STRAIGHT, FLUSH, FULL_HOUSE, QUADS = range(8)
 
 # Small chance of betting with nothing when everyone has checked to us.
 BLUFF_FREQUENCY = 0.10
+
+# Most of our starting stack each hand type may have in the pot after calling.
+TWO_PAIR_CAP = 1.0
+TOP_PAIR_CAP = 1.0
+WEAK_PAIR_CAP = 0.35
+DRAW_CAP = 0.5
+
+# Heads-up, raise (instead of limp) unopened hands with a Chen score of 7+.
+HEADS_UP_OPEN_RAISE = False
 
 
 # --------------------------------------------------------------------------
@@ -94,6 +106,18 @@ def postflop_strength(hole: tuple[str, ...], board: tuple[str, ...]) -> float:
     board_only = hand_category(list(board))
     if mine <= board_only:
         return HIGH_CARD  # we are just "playing the board"
+
+    # "Two pair" made from a board pair is really one pair: everyone shares
+    # the board pair. Only count two pair when both hole cards pair the board.
+    if mine == TWO_PAIR:
+        board_ranks = {rank_value(c) for c in board}
+        hole_ranks = [rank_value(c) for c in hole]
+        both_hole_cards_used = (
+            hole_ranks[0] != hole_ranks[1]
+            and all(r in board_ranks for r in hole_ranks)
+        )
+        if not both_hole_cards_used:
+            mine = PAIR
 
     if mine == PAIR:
         top_board = max(rank_value(c) for c in board)
@@ -169,6 +193,16 @@ def raise_by_pot(
     return RaiseTo(target)
 
 
+def within_commitment(obs: Observation, cap_fraction: float) -> bool:
+    """True if, after calling, we have at most ``cap_fraction`` of our
+    starting stack in this hand. Stops one-pair hands from calling off the
+    whole stack one "good price" bet at a time."""
+    me = obs.players[obs.seat]
+    starting = me.stack + me.committed
+    after_call = me.committed + min(obs.amount_to_call, me.stack)
+    return after_call <= cap_fraction * starting
+
+
 def pot_odds(obs: Observation) -> float:
     """Share of the final pot we must put in to call."""
     if obs.amount_to_call == 0:
@@ -209,6 +243,16 @@ class BluffBaffoonsAgent:
                 return raise_by_pot(obs, legal, 1.0)
             return check_or_call(legal)
 
+        # Heads-up, open-raise decent hands instead of limping when nobody
+        # has raised yet.
+        if (
+            HEADS_UP_OPEN_RAISE
+            and table_size == 2
+            and score >= 7
+            and obs.amount_to_call <= obs.big_blind
+        ):
+            return raise_by_pot(obs, legal, 1.0)
+
         if score >= playable and obs.amount_to_call <= 6 * obs.big_blind:
             return check_or_call(legal)
 
@@ -222,23 +266,29 @@ class BluffBaffoonsAgent:
         if strength >= TRIPS:
             return raise_by_pot(obs, legal, 1.0)
 
-        # Two pair: bet when checked to, raise small bets, otherwise call.
+        # Two pair: bet when checked to, raise small bets, otherwise call
+        # (up to TWO_PAIR_CAP of our stack).
         if strength >= TWO_PAIR:
-            if not facing_bet or pot_odds(obs) < 0.25:
+            if not facing_bet:
+                return raise_by_pot(obs, legal, 0.66)
+            if not within_commitment(obs, TWO_PAIR_CAP):
+                return check_or_fold(legal)
+            if pot_odds(obs) < 0.25:
                 return raise_by_pot(obs, legal, 0.66)
             return check_or_call(legal)
 
-        # Top pair / overpair: bet for value, call reasonable bets.
+        # Top pair / overpair: bet for value, call reasonable bets
+        # (up to TOP_PAIR_CAP of our stack).
         if strength >= PAIR + 0.5:
             if not facing_bet:
                 return raise_by_pot(obs, legal, 0.5)
-            if pot_odds(obs) <= 0.35:
+            if pot_odds(obs) <= 0.35 and within_commitment(obs, TOP_PAIR_CAP):
                 return check_or_call(legal)
             return check_or_fold(legal)
 
-        # Weaker pair: check, and call only small bets.
+        # Weaker pair: check, and call only small bets (up to WEAK_PAIR_CAP).
         if strength >= PAIR:
-            if pot_odds(obs) <= 0.25:
+            if pot_odds(obs) <= 0.25 and within_commitment(obs, WEAK_PAIR_CAP):
                 return check_or_call(legal)
             return check_or_fold(legal)
 
@@ -247,7 +297,7 @@ class BluffBaffoonsAgent:
         if equity > 0:
             if not facing_bet and self.rng.random() < 0.3:
                 return raise_by_pot(obs, legal, 0.5)
-            if pot_odds(obs) <= equity:
+            if pot_odds(obs) <= equity and within_commitment(obs, DRAW_CAP):
                 return check_or_call(legal)
             return check_or_fold(legal)
 
